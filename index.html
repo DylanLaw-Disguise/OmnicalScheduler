@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OmniCal Scheduler</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0d0f14;--surface:#131620;--panel:#181c28;--panel2:#1e2336;
+  --border:rgba(99,180,255,.12);--border-b:rgba(99,180,255,.28);
+  --accent:#3b82f6;--accent2:#22d3ee;--green:#10b981;--red:#ef4444;--yellow:#f59e0b;
+  --text:#c8d6f0;--dim:#5a6a8a;--mono:'Roboto Mono',monospace;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--bg);font-family:'Inter',sans-serif;color:var(--text);font-size:13px}
+
+/* ── Layout ── */
+.shell{display:grid;grid-template-rows:36px 1fr;height:100vh;height:100dvh}
+.titlebar{-webkit-app-region:drag;display:flex;align-items:center;padding:0 16px;gap:10px;background:var(--surface);border-bottom:1px solid var(--border)}
+.titlebar-title{font-size:12px;font-weight:700;letter-spacing:.6px;color:#e2e8f0;pointer-events:none}
+.titlebar-dot{width:8px;height:8px;border-radius:50%;background:linear-gradient(135deg,#4f8ef7,#a259f7)}
+.titlebar-status{margin-left:auto;font-size:10px;font-family:var(--mono);color:var(--dim);display:flex;align-items:center;gap:6px}
+.status-pip{width:6px;height:6px;border-radius:50%;background:var(--dim);flex-shrink:0;transition:.3s}
+.status-pip.running{background:var(--yellow);animation:pulse 1s ease-in-out infinite}
+.status-pip.idle-ok{background:var(--green)}
+.status-pip.waiting{background:var(--yellow)}
+.status-pip.error{background:var(--red)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+
+.body{display:grid;grid-template-columns:180px 1fr;overflow:hidden}
+
+/* ── Sidebar nav ── */
+nav{background:var(--surface);border-right:1px solid var(--border);padding:12px 8px;display:flex;flex-direction:column;gap:2px}
+.nav-item{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:500;color:var(--dim);transition:.15s;-webkit-app-region:no-drag}
+.nav-item:hover{background:rgba(99,180,255,.07);color:var(--text)}
+.nav-item.active{background:rgba(59,130,246,.14);color:var(--accent)}
+.nav-icon{flex-shrink:0;opacity:.7}
+.nav-item.active .nav-icon{opacity:1}
+.nav-sep{margin:6px 0;border:none;border-top:1px solid var(--border)}
+
+/* ── Content ── */
+.content{overflow-y:auto;padding:24px;background:var(--bg)}
+.content::-webkit-scrollbar{width:4px}
+.content::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+.tab{display:none}
+.tab.active{display:block}
+
+/* ── Cards ── */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px 22px;margin-bottom:14px}
+.card-title{font-size:10px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;color:var(--dim);margin-bottom:14px;display:flex;align-items:center;gap:8px}
+.card-title svg{opacity:.6}
+
+/* ── Status card ── */
+.status-main{display:flex;align-items:center;gap:14px}
+.status-icon{width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0}
+.status-icon.idle{background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.2)}
+.status-icon.running{background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.2)}
+.status-icon.waiting{background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.2)}
+.status-icon.error{background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.2)}
+.status-text h3{font-size:15px;font-weight:600;color:#e2e8f0;margin-bottom:3px}
+.status-text p{font-size:11px;color:var(--dim);font-family:var(--mono)}
+
+.progress-wrap{margin-top:14px}
+.progress-track{height:4px;border-radius:99px;background:var(--panel2);overflow:hidden}
+.progress-bar{height:100%;border-radius:99px;background:linear-gradient(90deg,#4f8ef7,#a259f7);width:0%;transition:width .4s}
+.progress-label{font-size:10px;color:var(--dim);font-family:var(--mono);margin-top:5px;display:flex;justify-content:space-between}
+
+/* ── Next run card ── */
+.next-run-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.next-field{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 14px}
+.next-field .label{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.7px;margin-bottom:4px}
+.next-field .value{font-size:13px;font-weight:600;color:#e2e8f0;font-family:var(--mono)}
+.next-field .value.countdown{font-size:18px;font-weight:700;color:var(--accent)}
+
+/* ── Last run card ── */
+.metric-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.metric-tile{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:10px 12px;text-align:center}
+.metric-val{font-size:18px;font-weight:700;color:#e2e8f0;margin-bottom:2px;font-family:var(--mono)}
+.metric-val.good{color:#34d399}
+.metric-val.bad{color:#f87171}
+.metric-val.warn{color:#fbbf24}
+.metric-key{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.6px}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:99px;font-size:11px;font-weight:700}
+.badge.green{background:rgba(16,185,129,.15);color:#34d399;border:1px solid rgba(16,185,129,.25)}
+.badge.red{background:rgba(239,68,68,.12);color:#f87171;border:1px solid rgba(239,68,68,.2)}
+.badge.yellow{background:rgba(245,158,11,.12);color:#fbbf24;border:1px solid rgba(245,158,11,.2)}
+.badge.blue{background:rgba(59,130,246,.12);color:#60a5fa;border:1px solid rgba(59,130,246,.2)}
+.badge.dim{background:rgba(90,106,138,.12);color:var(--dim);border:1px solid var(--border)}
+
+/* ── Buttons ── */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 18px;border-radius:8px;font-size:12px;font-weight:600;font-family:inherit;border:none;cursor:pointer;transition:all .15s}
+.btn-primary{background:linear-gradient(135deg,#4f8ef7,#5b6ff0);color:#fff}
+.btn-primary:hover:not(:disabled){filter:brightness(1.12);transform:translateY(-1px)}
+.btn-primary:disabled{opacity:.4;cursor:not-allowed}
+.btn-ghost{background:var(--panel);color:var(--dim);border:1px solid var(--border)}
+.btn-ghost:hover{border-color:var(--border-b);color:var(--text);background:var(--panel2)}
+.btn-danger{background:rgba(239,68,68,.1);color:#f87171;border:1px solid rgba(239,68,68,.25)}
+.btn-danger:hover{background:rgba(239,68,68,.2)}
+.btn-success{background:rgba(16,185,129,.1);color:#34d399;border:1px solid rgba(16,185,129,.25)}
+.btn-sm{padding:6px 12px;font-size:11px}
+
+/* ── Form ── */
+.field{margin-bottom:14px}
+.field label{display:block;font-size:11px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px}
+.field input[type=text],.field input[type=number],.field select{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:8px 12px;color:var(--text);font-size:13px;font-family:inherit;outline:none;transition:.15s}
+.field input:focus,.field select:focus{border-color:rgba(59,130,246,.5);background:rgba(59,130,246,.04)}
+.field select{cursor:pointer}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none}
+input[type=number]{-moz-appearance:textfield}
+.field-row{display:grid;gap:10px}
+.field-row.cols2{grid-template-columns:1fr 1fr}
+.field-row.cols3{grid-template-columns:1fr 1fr 1fr}
+.toggle-row{display:flex;align-items:center;justify-content:space-between;padding:10px 0}
+.toggle-row label{font-size:13px;color:var(--text);cursor:pointer}
+.toggle-row small{display:block;font-size:11px;color:var(--dim);margin-top:2px}
+.toggle{position:relative;width:38px;height:22px;flex-shrink:0}
+.toggle input{opacity:0;width:0;height:0}
+.toggle-track{position:absolute;inset:0;border-radius:99px;background:var(--panel2);border:1px solid var(--border);cursor:pointer;transition:.25s}
+.toggle input:checked+.toggle-track{background:rgba(59,130,246,.4);border-color:rgba(59,130,246,.6)}
+.toggle-track::after{content:'';position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#5a6a8a;transition:.25s}
+.toggle input:checked+.toggle-track::after{left:18px;background:var(--accent)}
+.section-hdr{font-size:10px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;color:var(--dim);margin:18px 0 10px;display:flex;align-items:center;gap:8px}
+.section-hdr::after{content:'';flex:1;height:1px;background:var(--border)}
+
+/* ── Day picker ── */
+.day-grid{display:flex;gap:5px}
+.day-btn{flex:1;padding:8px 4px;border-radius:6px;border:1px solid var(--border);background:var(--panel);color:var(--dim);cursor:pointer;font-size:11px;font-weight:600;font-family:inherit;text-align:center;transition:.15s;user-select:none}
+.day-btn:hover{border-color:var(--border-b);color:var(--text)}
+.day-btn.selected{border-color:rgba(59,130,246,.5);color:var(--accent);background:rgba(59,130,246,.14);box-shadow:0 0 0 1px rgba(59,130,246,.15) inset}
+
+/* ── Time slots ── */
+.time-slot-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.time-slot-inner{flex:1;display:flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:9px 14px;transition:.15s;cursor:text}
+.time-slot-inner:focus-within{border-color:rgba(59,130,246,.5);background:rgba(59,130,246,.04)}
+.time-slot-inner svg{opacity:.45;flex-shrink:0;color:var(--accent)}
+input[type=time].t-input{background:none;border:none;color:var(--text);font-family:var(--mono);font-size:17px;font-weight:600;letter-spacing:2px;width:100%;outline:none;padding:0;cursor:pointer;-webkit-appearance:none}
+input[type=time].t-input::-webkit-calendar-picker-indicator{filter:invert(.35);cursor:pointer;margin-left:auto;padding:0;width:16px;height:16px}
+input[type=time].t-input::-webkit-datetime-edit-fields-wrapper{padding:0}
+input[type=time].t-input::-webkit-datetime-edit{padding:0}
+.time-slot-label{font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--dim);flex-shrink:0;min-width:28px}
+.time-remove-btn{width:30px;height:30px;border-radius:6px;border:1px solid var(--border);background:var(--panel);color:var(--dim);cursor:pointer;font-size:18px;line-height:1;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:.15s;font-family:inherit}
+.time-remove-btn:hover{border-color:rgba(239,68,68,.35);color:#f87171;background:rgba(239,68,68,.08)}
+.add-time-btn{display:flex;align-items:center;gap:6px;padding:8px 14px;border-radius:8px;border:1px dashed var(--border);background:transparent;color:var(--dim);cursor:pointer;font-size:12px;font-weight:600;font-family:inherit;width:100%;justify-content:center;transition:.15s;margin-top:4px}
+.add-time-btn:hover{border-color:rgba(59,130,246,.4);color:var(--accent);background:rgba(59,130,246,.05)}
+
+/* ── Schedule preview ── */
+.schedule-preview{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 14px;font-size:12px;color:var(--dim);font-family:var(--mono);margin-top:4px}
+.schedule-preview strong{color:var(--text)}
+
+/* ── Logs ── */
+.logs-filter{display:flex;gap:6px;margin-bottom:14px}
+.filter-btn{padding:5px 12px;border-radius:6px;border:1px solid var(--border);background:var(--panel);color:var(--dim);cursor:pointer;font-size:11px;font-weight:600;font-family:inherit;transition:.15s}
+.filter-btn.active{border-color:rgba(59,130,246,.4);color:var(--accent);background:rgba(59,130,246,.1)}
+.log-entry{background:var(--surface);border:1px solid var(--border);border-radius:10px;margin-bottom:8px;overflow:hidden;transition:.15s}
+.log-entry:hover{border-color:var(--border-b)}
+.log-header{display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;-webkit-user-select:none}
+.log-time{font-size:11px;font-family:var(--mono);color:var(--dim);min-width:130px}
+.log-trigger{font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase}
+.log-summary{flex:1;font-size:12px;color:var(--dim);font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.log-chevron{color:var(--dim);transition:transform .2s;flex-shrink:0}
+.log-entry.open .log-chevron{transform:rotate(90deg)}
+.log-detail{display:none;border-top:1px solid var(--border);padding:14px}
+.log-entry.open .log-detail{display:block}
+.attempt-block{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin-bottom:8px}
+.attempt-hdr{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.attempt-msgs{font-size:11px;font-family:var(--mono);color:var(--dim);line-height:1.7;white-space:pre-wrap}
+.api-toggle{font-size:10px;font-weight:600;color:var(--accent);cursor:pointer;margin-top:8px;display:inline-flex;align-items:center;gap:4px;-webkit-user-select:none}
+.api-responses{display:none;margin-top:8px;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:10px;font-size:10px;font-family:var(--mono);color:#4a6080;overflow-x:auto;max-height:300px;overflow-y:auto;white-space:pre}
+.api-responses.open{display:block}
+
+/* ── Connection test ── */
+.conn-result{margin-top:8px;font-size:11px;font-family:var(--mono);padding:8px 10px;border-radius:6px;min-height:34px;display:flex;align-items:center;gap:8px}
+.conn-result.ok{background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.2);color:#34d399}
+.conn-result.err{background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.2);color:#f87171}
+.spin{width:14px;height:14px;border:2px solid rgba(59,130,246,.3);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.empty-state{text-align:center;padding:40px 20px;color:var(--dim)}
+.empty-state svg{opacity:.3;margin-bottom:10px}
+
+/* ── Live log stream ── */
+.live-log{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-size:10px;font-family:var(--mono);color:#4a6080;min-height:60px;max-height:150px;overflow-y:auto;white-space:pre-wrap;margin-top:12px}
+.live-log .ll-line{color:var(--dim);line-height:1.7}
+.live-log .ll-line.success{color:#34d399}
+.live-log .ll-line.error{color:#f87171}
+
+/* ── Run now row ── */
+.dashboard-actions{display:flex;gap:10px;align-items:center;margin-top:4px}
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- Titlebar -->
+  <div class="titlebar">
+    <div class="titlebar-dot"></div>
+    <div class="titlebar-title">OMNICAL SCHEDULER</div>
+    <div class="titlebar-status">
+      <div class="status-pip" id="headerPip"></div>
+      <span id="headerStatusText">Idle</span>
+    </div>
+  </div>
+
+  <div class="body">
+    <!-- Nav -->
+    <nav>
+      <div class="nav-item active" data-tab="dashboard" onclick="switchTab('dashboard')">
+        <svg class="nav-icon" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1" stroke-width="1.5"/><rect x="14" y="3" width="7" height="7" rx="1" stroke-width="1.5"/><rect x="3" y="14" width="7" height="7" rx="1" stroke-width="1.5"/><rect x="14" y="14" width="7" height="7" rx="1" stroke-width="1.5"/></svg>
+        Dashboard
+      </div>
+      <div class="nav-item" data-tab="schedule" onclick="switchTab('schedule')">
+        <svg class="nav-icon" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" stroke-width="1.5"/><path d="M16 2v4M8 2v4M3 10h18" stroke-width="1.5" stroke-linecap="round"/></svg>
+        Schedule
+      </div>
+      <div class="nav-item" data-tab="settings" onclick="switchTab('settings')">
+        <svg class="nav-icon" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" stroke-width="1.5"/><path d="M12 2v2M12 20v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M2 12h2M20 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" stroke-width="1.5" stroke-linecap="round"/></svg>
+        Settings
+      </div>
+      <hr class="nav-sep">
+      <div class="nav-item" data-tab="logs" onclick="switchTab('logs')">
+        <svg class="nav-icon" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 12h6M9 8h6M9 16h4M5 3h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2z" stroke-width="1.5" stroke-linecap="round"/></svg>
+        Logs
+        <span id="navLogCount" style="margin-left:auto;font-size:10px;font-weight:700;color:var(--dim)"></span>
+      </div>
+    </nav>
+
+    <!-- Content -->
+    <div class="content">
+
+      <!-- ── DASHBOARD ── -->
+      <div class="tab active" id="tab-dashboard">
+
+        <div class="card">
+          <div class="card-title">
+            <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke-width="2"/><path d="M12 8v4l3 3" stroke-width="2" stroke-linecap="round"/></svg>
+            Current Status
+          </div>
+          <div class="status-main">
+            <div class="status-icon idle" id="statusIcon">⏸</div>
+            <div class="status-text">
+              <h3 id="statusTitle">Idle</h3>
+              <p id="statusMsg">No rig check in progress</p>
+            </div>
+          </div>
+          <div class="progress-wrap" id="progressWrap" style="display:none">
+            <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+            <div class="progress-label"><span id="progressText">Running…</span><span id="progressPct">0%</span></div>
+          </div>
+          <div class="live-log" id="liveLog" style="display:none"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke-width="2"/><path d="M12 6v6l4 2" stroke-width="2" stroke-linecap="round"/></svg>
+            Next Scheduled Run
+          </div>
+          <div class="next-run-grid">
+            <div class="next-field">
+              <div class="label">Date &amp; Time</div>
+              <div class="value" id="nextRunDate">—</div>
+            </div>
+            <div class="next-field">
+              <div class="label">Time Until</div>
+              <div class="value countdown" id="nextRunCountdown">—</div>
+            </div>
+          </div>
+          <div id="schedDisabled" style="margin-top:10px;font-size:11px;color:var(--dim)">Schedule is disabled. Configure it in the <a href="#" onclick="switchTab('schedule')" style="color:var(--accent);text-decoration:none">Schedule tab</a>.</div>
+        </div>
+
+        <div class="card" id="lastRunCard">
+          <div class="card-title">
+            <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="10" stroke-width="2"/></svg>
+            Last Run
+          </div>
+          <div id="lastRunEmpty" class="empty-state" style="padding:20px 0">
+            <div style="font-size:11px">No runs yet. Click <strong>Run Now</strong> to test.</div>
+          </div>
+          <div id="lastRunContent" style="display:none">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+              <span class="badge" id="lastRunBadge">—</span>
+              <span style="font-size:11px;color:var(--dim);font-family:var(--mono)" id="lastRunTime">—</span>
+              <span class="badge dim" id="lastRunTrigger">—</span>
+            </div>
+            <div class="metric-row">
+              <div class="metric-tile"><div class="metric-val" id="mScore">—</div><div class="metric-key">OmniCal Score</div></div>
+              <div class="metric-tile"><div class="metric-val" id="mCam">—</div><div class="metric-key">Camera RMS</div></div>
+              <div class="metric-tile"><div class="metric-val" id="mProj">—</div><div class="metric-key">Projector RMS</div></div>
+            </div>
+            <div style="margin-top:10px;font-size:11px;color:var(--dim);font-family:var(--mono)" id="lastRunAction">—</div>
+          </div>
+        </div>
+
+        <div class="dashboard-actions">
+          <button class="btn btn-primary" id="runNowBtn" onclick="runNow()">
+            <svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 3l14 9-14 9V3z" fill="currentColor" stroke="none"/></svg>
+            Run Now
+          </button>
+          <span id="runNowStatus" style="font-size:11px;color:var(--dim);font-family:var(--mono)"></span>
+        </div>
+      </div>
+
+      <!-- ── SCHEDULE ── -->
+      <div class="tab" id="tab-schedule">
+        <div class="card">
+          <div class="card-title">Schedule Configuration</div>
+
+          <div class="toggle-row">
+            <div>
+              <label for="schedEnabled">Enable Scheduled Runs</label>
+              <small>Rig checks will run automatically at the configured time</small>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="schedEnabled">
+              <div class="toggle-track"></div>
+            </label>
+          </div>
+
+          <hr style="border:none;border-top:1px solid var(--border);margin:10px 0">
+
+          <div class="field">
+            <label>Frequency</label>
+            <select id="schedFreq" onchange="updateScheduleUI()">
+              <option value="hourly">Hourly</option>
+              <option value="daily">Daily</option>
+              <option value="weekly" selected>Weekly</option>
+              <option value="monthly">Monthly</option>
+            </select>
+          </div>
+
+          <div id="hourlyOpts" style="display:none">
+            <div class="field">
+              <label>Every N Hours</label>
+              <input type="number" id="schedInterval" value="1" min="1" max="23">
+            </div>
+          </div>
+
+          <div id="weeklyOpts">
+            <div class="field">
+              <label>Days of Week <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--dim)">(select multiple)</span></label>
+              <div class="day-grid" id="dayGrid">
+                <button class="day-btn" data-day="0" onclick="toggleDay(0)">Sun</button>
+                <button class="day-btn selected" data-day="1" onclick="toggleDay(1)">Mon</button>
+                <button class="day-btn" data-day="2" onclick="toggleDay(2)">Tue</button>
+                <button class="day-btn" data-day="3" onclick="toggleDay(3)">Wed</button>
+                <button class="day-btn" data-day="4" onclick="toggleDay(4)">Thu</button>
+                <button class="day-btn" data-day="5" onclick="toggleDay(5)">Fri</button>
+                <button class="day-btn" data-day="6" onclick="toggleDay(6)">Sat</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="timeOpts">
+            <div class="field">
+              <label>Run Time(s)</label>
+              <div id="timeSlotsContainer"></div>
+              <button class="add-time-btn" onclick="addTimeSlot()">
+                <svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke-width="2.5" stroke-linecap="round"/></svg>
+                Add Time Slot
+              </button>
+            </div>
+          </div>
+
+          <div id="monthlyOpts" style="display:none">
+            <div class="field">
+              <label>Day of Month</label>
+              <input type="number" id="schedDayOfMonth" value="1" min="1" max="28">
+            </div>
+          </div>
+
+          <div class="schedule-preview" id="schedPreview">Configure above to see preview</div>
+          <div style="margin-top:12px;display:flex;gap:8px">
+            <button class="btn btn-primary" onclick="saveSchedule()">Save Schedule</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── SETTINGS ── -->
+      <div class="tab" id="tab-settings">
+        <div class="card">
+          <div class="card-title">Settings</div>
+
+          <div class="section-hdr">Connection</div>
+          <div class="field-row cols2">
+            <div class="field">
+              <label>Director Host / IP</label>
+              <input type="text" id="cfgHost" placeholder="192.168.1.100">
+            </div>
+            <div class="field">
+              <label>HTTP Port</label>
+              <input type="number" id="cfgPort" placeholder="80" min="1" max="65535">
+            </div>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="testConn()">
+            <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4 4v5h.582m0 0a8.001 8.001 0 0115.356 2M15 19h-.581m.581 0a8.001 8.001 0 01-15.356-2M20 20v-5" stroke-width="2" stroke-linecap="round"/></svg>
+            Test Connection
+          </button>
+          <div class="conn-result" id="connResult" style="display:none"></div>
+
+          <div class="section-hdr">Thresholds</div>
+          <div class="toggle-row" style="padding:6px 0 12px">
+            <div>
+              <label for="cfgAutoAccept">Auto-accept results within threshold</label>
+              <small>If disabled, results are logged for manual review only</small>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="cfgAutoAccept" checked>
+              <div class="toggle-track"></div>
+            </label>
+          </div>
+          <div class="field-row cols3">
+            <div class="field">
+              <label>Camera RMS Max</label>
+              <input type="number" id="cfgCamRms" value="1.0" min="0" step="0.01">
+            </div>
+            <div class="field">
+              <label>Projector RMS Max</label>
+              <input type="number" id="cfgProjRms" value="1.0" min="0" step="0.01">
+            </div>
+            <div class="field">
+              <label>OmniCal Score Max</label>
+              <input type="number" id="cfgScore" value="2.0" min="0" step="0.01">
+            </div>
+          </div>
+          <div style="font-size:10px;color:var(--dim);margin-top:-6px">Lower is better. Score of 10000 = not available (ignored).</div>
+
+          <div class="section-hdr">Retry Behaviour</div>
+          <div class="field-row cols3">
+            <div class="field">
+              <label>Max Retries</label>
+              <input type="number" id="cfgMaxRetries" value="3" min="1" max="10">
+            </div>
+            <div class="field">
+              <label>Discovery Wait (s)</label>
+              <input type="number" id="cfgDiscWait" value="10" min="0" max="120">
+            </div>
+            <div class="field">
+              <label>Recovery Wait (min)</label>
+              <input type="number" id="cfgRecovWait" value="10" min="1" max="60">
+            </div>
+          </div>
+          <div style="font-size:10px;color:var(--dim);margin-top:-6px">After 3 consecutive timeouts, camera discovery is disabled and waits the recovery time before one final attempt.</div>
+
+          <div class="section-hdr">Startup</div>
+          <div class="toggle-row">
+            <div>
+              <label for="cfgAutostart">Launch with Windows</label>
+              <small>OmniCal Scheduler starts minimised to the system tray on login</small>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="cfgAutostart">
+              <div class="toggle-track"></div>
+            </label>
+          </div>
+
+          <div style="display:flex;gap:8px;margin-top:18px">
+            <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
+            <button class="btn btn-ghost btn-sm" onclick="window.api.openLogsFolder()">Open Data Folder</button>
+          </div>
+          <div style="margin-top:8px;font-size:11px;font-family:var(--mono);color:var(--dim)" id="settingsSaved"></div>
+        </div>
+      </div>
+
+      <!-- ── LOGS ── -->
+      <div class="tab" id="tab-logs">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:10px">
+          <div class="logs-filter">
+            <button class="filter-btn active" data-filter="all" onclick="setFilter('all')">All</button>
+            <button class="filter-btn" data-filter="success" onclick="setFilter('success')">Success</button>
+            <button class="filter-btn" data-filter="failed" onclick="setFilter('failed')">Failed</button>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-ghost btn-sm" onclick="exportLogs()">Export JSON</button>
+            <button class="btn btn-danger btn-sm" onclick="clearLogs()">Clear All</button>
+          </div>
+        </div>
+        <div id="logList"></div>
+      </div>
+
+    </div><!-- /content -->
+  </div><!-- /body -->
+</div><!-- /shell -->
+
+<script>
+// ─── State ────────────────────────────────────────────────────────────────────
+let appConfig = null
+let appLogs = []
+let currentFilter = 'all'
+let countdownInterval = null
+let nextRunISO = null
+let selectedDays = [1]
+let timeSlots = [{ hour: 7, minute: 0 }]
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', async () => {
+  appConfig = await window.api.getConfig()
+  appLogs   = await window.api.getLogs()
+  const st  = await window.api.getStatus()
+  nextRunISO = st.nextRunTime
+
+  applyConfigToUI(appConfig)
+  renderLogs()
+  startCountdown()
+  if (nextRunISO) updateNextRunUI(nextRunISO)
+
+  // Events from main
+  window.api.on('config-loaded',  cfg => { appConfig = cfg; applyConfigToUI(cfg) })
+  window.api.on('logs-loaded',    ls  => { appLogs = ls; renderLogs() })
+  window.api.on('status-update',  d   => handleStatusUpdate(d))
+  window.api.on('next-run-time',  iso => { nextRunISO = iso; updateNextRunUI(iso) })
+  window.api.on('run-started',    e   => { appLogs.unshift(e); renderLogs(); updateLastRun(e) })
+  window.api.on('log-updated',    e   => { mergeLog(e); renderLogs(); updateLastRun(e) })
+  window.api.on('log-line',       d   => appendLiveLine(d.msg))
+  window.api.on('run-skipped',    d   => { document.getElementById('runNowStatus').textContent = d.reason })
+
+  updateSchedulePreview()
+})
+
+// ─── Tab switching ────────────────────────────────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'))
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'))
+  document.getElementById(`tab-${name}`)?.classList.add('active')
+  document.querySelector(`[data-tab="${name}"]`)?.classList.add('active')
+}
+
+// ─── Status handling ──────────────────────────────────────────────────────────
+function handleStatusUpdate({ status, message, progress }) {
+  const pip = document.getElementById('headerPip')
+  const txt = document.getElementById('headerStatusText')
+  const icon = document.getElementById('statusIcon')
+  const title = document.getElementById('statusTitle')
+  const msg = document.getElementById('statusMsg')
+  const pw = document.getElementById('progressWrap')
+  const ll = document.getElementById('liveLog')
+  const rnBtn = document.getElementById('runNowBtn')
+  const rnSt = document.getElementById('runNowStatus')
+
+  pip.className = 'status-pip'
+  icon.className = 'status-icon'
+
+  if (status === 'running') {
+    pip.classList.add('running')
+    icon.classList.add('running'); icon.textContent = '⚙'
+    title.textContent = 'Running Rig Check'
+    txt.textContent = 'Running'
+    pw.style.display = 'block'
+    ll.style.display = 'block'
+    rnBtn.disabled = true
+    rnSt.textContent = ''
+    if (progress !== null && progress !== undefined) {
+      document.getElementById('progressBar').style.width = progress + '%'
+      document.getElementById('progressPct').textContent = Math.round(progress) + '%'
+      document.getElementById('progressText').textContent = message || 'Running…'
+    }
+  } else if (status === 'waiting') {
+    pip.classList.add('waiting')
+    icon.classList.add('waiting'); icon.textContent = '⏳'
+    title.textContent = 'Recovery Wait'
+    txt.textContent = 'Waiting'
+    rnBtn.disabled = true
+  } else {
+    pip.classList.add(message && message.includes('✓') ? 'idle-ok' : (message && message.includes('✗') ? 'error' : ''))
+    icon.classList.add('idle'); icon.textContent = message && message.includes('✗') ? '✗' : '⏸'
+    title.textContent = 'Idle'
+    txt.textContent = 'Idle'
+    pw.style.display = 'none'
+    ll.style.display = 'none'
+    rnBtn.disabled = false
+  }
+
+  msg.textContent = message || (status === 'idle' ? 'No rig check in progress' : '')
+}
+
+// ─── Live log stream ──────────────────────────────────────────────────────────
+function appendLiveLine(msg) {
+  const ll = document.getElementById('liveLog')
+  ll.style.display = 'block'
+  const line = document.createElement('div')
+  line.className = 'll-line' + (msg.includes('✓') ? ' success' : msg.includes('✗') ? ' error' : '')
+  line.textContent = msg
+  ll.appendChild(line)
+  ll.scrollTop = ll.scrollHeight
+}
+
+// ─── Countdown ────────────────────────────────────────────────────────────────
+function startCountdown() {
+  if (countdownInterval) clearInterval(countdownInterval)
+  countdownInterval = setInterval(() => {
+    if (nextRunISO) {
+      const diff = new Date(nextRunISO) - Date.now()
+      if (diff <= 0) { document.getElementById('nextRunCountdown').textContent = 'Now'; return }
+      document.getElementById('nextRunCountdown').textContent = formatDiff(diff)
+    }
+  }, 1000)
+}
+
+function formatDiff(ms) {
+  const s = Math.floor(ms / 1000)
+  const m = Math.floor(s / 60)
+  const h = Math.floor(m / 60)
+  const d = Math.floor(h / 24)
+  if (d > 0) return `${d}d ${h % 24}h ${m % 60}m`
+  if (h > 0) return `${h}h ${m % 60}m`
+  if (m > 0) return `${m}m ${s % 60}s`
+  return `${s}s`
+}
+
+function updateNextRunUI(iso) {
+  const el = document.getElementById('nextRunDate')
+  const cd = document.getElementById('nextRunCountdown')
+  const dis = document.getElementById('schedDisabled')
+  if (!iso) {
+    el.textContent = 'Not scheduled'
+    cd.textContent = '—'
+    dis.style.display = 'block'
+    return
+  }
+  dis.style.display = 'none'
+  const d = new Date(iso)
+  el.textContent = d.toLocaleString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  const diff = d - Date.now()
+  cd.textContent = diff > 0 ? formatDiff(diff) : 'Now'
+}
+
+// ─── Last run display ─────────────────────────────────────────────────────────
+function updateLastRun(entry) {
+  if (!entry) return
+  document.getElementById('lastRunEmpty').style.display = 'none'
+  document.getElementById('lastRunContent').style.display = 'block'
+
+  const badge = document.getElementById('lastRunBadge')
+  const statusMap = { success: ['green', '✓ Accepted'], failed: ['red', '✗ Failed'], threshold_exceeded: ['red', '✗ Threshold'], error: ['red', '✗ Error'], timeout: ['yellow', '⚠ Timeout'], pending: ['yellow', '⏳ Pending'], running: ['blue', '⚙ Running'] }
+  const [cls, label] = statusMap[entry.status] || ['dim', entry.status]
+  badge.className = `badge ${cls}`
+  badge.textContent = label
+
+  document.getElementById('lastRunTime').textContent = new Date(entry.timestamp).toLocaleString('en-GB')
+  document.getElementById('lastRunTrigger').textContent = entry.trigger === 'manual' ? 'Manual' : 'Scheduled'
+
+  // Find last attempt with a result
+  const lastResult = [...(entry.attempts || [])].reverse().find(a => a.result)?.result
+  const na = '—'
+  if (lastResult) {
+    const { omniCalScore: sc, cameraRmsError: cam, projectorRmsError: proj } = lastResult
+    const fmtScore = v => (v === 10000 || v === undefined) ? 'N/A' : parseFloat(v).toFixed(4)
+    const cls = (v, max) => v === 10000 || v === undefined ? '' : v <= max ? 'good' : 'bad'
+    const thr = appConfig?.thresholds || {}
+
+    document.getElementById('mScore').textContent = fmtScore(sc)
+    document.getElementById('mScore').className = 'metric-val ' + cls(sc, thr.omniCalScore || 2)
+    document.getElementById('mCam').textContent = fmtScore(cam)
+    document.getElementById('mCam').className = 'metric-val ' + cls(cam, thr.cameraRms || 1)
+    document.getElementById('mProj').textContent = fmtScore(proj)
+    document.getElementById('mProj').className = 'metric-val ' + cls(proj, thr.projectorRms || 1)
+  } else {
+    document.getElementById('mScore').textContent = na
+    document.getElementById('mCam').textContent = na
+    document.getElementById('mProj').textContent = na
+  }
+
+  document.getElementById('lastRunAction').textContent =
+    entry.finalAction ? `Action: ${entry.finalAction.replace(/_/g, ' ')}` : ''
+}
+
+// ─── Logs ─────────────────────────────────────────────────────────────────────
+function mergeLog(entry) {
+  const idx = appLogs.findIndex(l => l.id === entry.id)
+  if (idx >= 0) appLogs[idx] = entry
+  else appLogs.unshift(entry)
+}
+
+function setFilter(f) {
+  currentFilter = f
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.toggle('active', b.dataset.filter === f))
+  renderLogs()
+}
+
+function renderLogs() {
+  const list = document.getElementById('logList')
+  const navCount = document.getElementById('navLogCount')
+  navCount.textContent = appLogs.length || ''
+
+  let filtered = appLogs
+  if (currentFilter === 'success') filtered = appLogs.filter(l => l.status === 'success')
+  else if (currentFilter === 'failed') filtered = appLogs.filter(l => l.status !== 'success' && l.status !== 'running' && l.status !== 'pending')
+
+  if (!filtered.length) {
+    list.innerHTML = `<div class="empty-state"><svg width="32" height="32" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 12h6M9 8h6M9 16h4M5 3h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2z" stroke-width="1"/></svg><div style="font-size:11px;margin-top:6px">No log entries</div></div>`
+    return
+  }
+
+  list.innerHTML = filtered.map(entry => renderLogEntry(entry)).join('')
+
+  // Update last run if we have entries
+  if (appLogs.length) updateLastRun(appLogs[0])
+}
+
+function renderLogEntry(entry) {
+  const statusMap = { success: ['green', '✓'], failed: ['red', '✗'], threshold_exceeded: ['red', '✗'], error: ['red', '!'], timeout: ['yellow', '⚠'], pending: ['yellow', '?'], running: ['blue', '⚙'] }
+  const [cls, sym] = statusMap[entry.status] || ['dim', '?']
+  const lastResult = [...(entry.attempts || [])].reverse().find(a => a.result)?.result
+  const fmt = v => (v === 10000 || v === undefined) ? 'N/A' : parseFloat(v).toFixed(4)
+  const summary = lastResult
+    ? `Score: ${fmt(lastResult.omniCalScore)} | Cam: ${fmt(lastResult.cameraRmsError)} | Proj: ${fmt(lastResult.projectorRmsError)}`
+    : (entry.finalAction || entry.status)
+
+  const attemptsHtml = (entry.attempts || []).map(a => {
+    const aCls = a.status === 'success' ? 'green' : a.status === 'threshold_exceeded' ? 'yellow' : 'red'
+    const apiId = `api-${entry.id}-${a.number}`
+    const apiJson = a.apiResponses?.map(r =>
+      `── ${r.endpoint}\n${JSON.stringify(r.response, null, 2)}\n`
+    ).join('\n') || 'No API responses recorded'
+
+    return `<div class="attempt-block">
+      <div class="attempt-hdr">
+        <span class="badge ${aCls}">${a.isRecovery ? '🔄 Recovery' : `Attempt ${a.number}`}</span>
+        <span class="badge dim">${a.status}</span>
+        ${a.action ? `<span class="badge dim">${a.action}</span>` : ''}
+        ${a.result ? `<span style="font-size:10px;font-family:var(--mono);color:var(--dim)">Score:${fmt(a.result.omniCalScore)} Cam:${fmt(a.result.cameraRmsError)} Proj:${fmt(a.result.projectorRmsError)}</span>` : ''}
+      </div>
+      <div class="attempt-msgs">${(a.messages || []).join('\n') || 'No messages'}</div>
+      <div class="api-toggle" onclick="toggleApi('${apiId}')">
+        <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" stroke-width="2"/></svg>
+        ${a.apiResponses?.length || 0} API Response(s)
+      </div>
+      <pre class="api-responses" id="${apiId}">${escHtml(apiJson)}</pre>
+    </div>`
+  }).join('')
+
+  return `<div class="log-entry" id="le-${entry.id}">
+    <div class="log-header" onclick="toggleLog('${entry.id}')">
+      <span class="log-time">${new Date(entry.timestamp).toLocaleString('en-GB')}</span>
+      <span class="badge ${cls}">${sym} ${entry.status}</span>
+      <span class="log-trigger badge dim">${entry.trigger}</span>
+      <span class="log-summary">${escHtml(summary)}</span>
+      <svg class="log-chevron" width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" stroke-width="2"/></svg>
+    </div>
+    <div class="log-detail">
+      <div style="margin-bottom:12px;font-size:11px;color:var(--dim)">
+        ID: <span style="font-family:var(--mono)">${entry.id}</span> &nbsp;|&nbsp;
+        Final action: <strong>${entry.finalAction || '—'}</strong> &nbsp;|&nbsp;
+        Attempts: <strong>${entry.attempts?.length || 0}</strong>
+      </div>
+      ${attemptsHtml || '<div style="font-size:11px;color:var(--dim)">No attempt detail available</div>'}
+    </div>
+  </div>`
+}
+
+function toggleLog(id) {
+  document.getElementById(`le-${id}`)?.classList.toggle('open')
+}
+
+function toggleApi(id) {
+  document.getElementById(id)?.classList.toggle('open')
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+}
+
+// ─── Run now ──────────────────────────────────────────────────────────────────
+async function runNow() {
+  const rnSt = document.getElementById('runNowStatus')
+  rnSt.textContent = 'Sending…'
+  const res = await window.api.runNow()
+  rnSt.textContent = res.error || 'Rig check started ✓'
+  if (!res.error) {
+    document.getElementById('liveLog').innerHTML = ''
+    setTimeout(() => { rnSt.textContent = '' }, 4000)
+  }
+}
+
+// ─── Config ───────────────────────────────────────────────────────────────────
+function applyConfigToUI(cfg) {
+  if (!cfg) return
+  appConfig = cfg
+
+  // Settings tab
+  document.getElementById('cfgHost').value = cfg.connection?.host || ''
+  document.getElementById('cfgPort').value = cfg.connection?.port || '80'
+  document.getElementById('cfgAutoAccept').checked = cfg.thresholds?.autoAccept !== false
+  document.getElementById('cfgCamRms').value  = cfg.thresholds?.cameraRms    ?? 1.0
+  document.getElementById('cfgProjRms').value = cfg.thresholds?.projectorRms ?? 1.0
+  document.getElementById('cfgScore').value   = cfg.thresholds?.omniCalScore  ?? 2.0
+  document.getElementById('cfgMaxRetries').value = cfg.retry?.maxRetries ?? 3
+  document.getElementById('cfgDiscWait').value   = cfg.retry?.discoveryWaitSeconds ?? 10
+  document.getElementById('cfgRecovWait').value  = cfg.retry?.waitAfterFailMinutes ?? 10
+  document.getElementById('cfgAutostart').checked = !!cfg.autostart
+
+  // Schedule tab
+  const s = cfg.schedule || {}
+  document.getElementById('schedEnabled').checked = !!s.enabled
+  document.getElementById('schedFreq').value = s.frequency || 'weekly'
+  document.getElementById('schedInterval').value = s.intervalHours || 1
+  document.getElementById('schedDayOfMonth').value = s.dayOfMonth || 1
+  // Migrate old single-value format to arrays
+  timeSlots = s.times?.length ? [...s.times] : [{ hour: s.hour ?? 7, minute: s.minute ?? 0 }]
+  selectedDays = s.daysOfWeek?.length ? [...s.daysOfWeek] : [s.dayOfWeek ?? 1]
+  renderTimeSlots()
+  updateDayGrid()
+  updateScheduleUI()
+}
+
+async function saveSettings() {
+  const cfg = JSON.parse(JSON.stringify(appConfig || {}))
+  cfg.connection = { host: document.getElementById('cfgHost').value.trim(), port: document.getElementById('cfgPort').value.trim() }
+  cfg.thresholds = {
+    autoAccept: document.getElementById('cfgAutoAccept').checked,
+    cameraRms:    parseFloat(document.getElementById('cfgCamRms').value)  || 1.0,
+    projectorRms: parseFloat(document.getElementById('cfgProjRms').value) || 1.0,
+    omniCalScore: parseFloat(document.getElementById('cfgScore').value)   || 2.0
+  }
+  cfg.retry = {
+    maxRetries:           parseInt(document.getElementById('cfgMaxRetries').value) || 3,
+    discoveryWaitSeconds: parseInt(document.getElementById('cfgDiscWait').value)   || 10,
+    waitAfterFailMinutes: parseInt(document.getElementById('cfgRecovWait').value)  || 10
+  }
+  cfg.autostart = document.getElementById('cfgAutostart').checked
+  appConfig = cfg
+  await window.api.saveConfig(cfg)
+  const el = document.getElementById('settingsSaved')
+  el.style.color = '#34d399'
+  el.textContent = '✓ Saved ' + new Date().toLocaleTimeString()
+  setTimeout(() => { el.textContent = '' }, 3000)
+}
+
+async function saveSchedule() {
+  const cfg = JSON.parse(JSON.stringify(appConfig || {}))
+  cfg.schedule = {
+    enabled:       document.getElementById('schedEnabled').checked,
+    frequency:     document.getElementById('schedFreq').value,
+    times:         timeSlots.map(t => ({ hour: t.hour, minute: t.minute })),
+    daysOfWeek:    [...selectedDays].sort((a, b) => a - b),
+    dayOfMonth:    parseInt(document.getElementById('schedDayOfMonth').value) || 1,
+    intervalHours: parseInt(document.getElementById('schedInterval').value) || 1
+  }
+  appConfig = cfg
+  await window.api.saveConfig(cfg)
+  updateSchedulePreview()
+}
+
+// ─── Schedule UI ──────────────────────────────────────────────────────────────
+function updateScheduleUI() {
+  const freq = document.getElementById('schedFreq').value
+  document.getElementById('hourlyOpts').style.display  = freq === 'hourly'  ? '' : 'none'
+  document.getElementById('timeOpts').style.display    = freq !== 'hourly'  ? '' : 'none'
+  document.getElementById('weeklyOpts').style.display  = freq === 'weekly'  ? '' : 'none'
+  document.getElementById('monthlyOpts').style.display = freq === 'monthly' ? '' : 'none'
+  updateSchedulePreview()
+}
+
+function toggleDay(d) {
+  const idx = selectedDays.indexOf(d)
+  if (idx >= 0) {
+    if (selectedDays.length > 1) selectedDays.splice(idx, 1) // keep at least one
+  } else {
+    selectedDays.push(d)
+  }
+  updateDayGrid()
+  updateSchedulePreview()
+}
+
+function updateDayGrid() {
+  document.querySelectorAll('.day-btn').forEach(btn => {
+    btn.classList.toggle('selected', selectedDays.includes(parseInt(btn.dataset.day)))
+  })
+}
+
+// ─── Time slots ───────────────────────────────────────────────────────────────
+function renderTimeSlots() {
+  const container = document.getElementById('timeSlotsContainer')
+  if (!container) return
+  container.innerHTML = timeSlots.map((ts, i) => {
+    const val = `${String(ts.hour).padStart(2,'0')}:${String(ts.minute).padStart(2,'0')}`
+    const canRemove = timeSlots.length > 1
+    return `<div class="time-slot-row">
+      <div class="time-slot-inner">
+        <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-width="1.5"/><path d="M12 7v5l3.5 2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <input type="time" class="t-input" value="${val}"
+          oninput="syncTimeSlot(${i}, this.value)"
+          onchange="syncTimeSlot(${i}, this.value); updateSchedulePreview()">
+      </div>
+      ${canRemove
+        ? `<button class="time-remove-btn" onclick="removeTimeSlot(${i})" title="Remove this time">×</button>`
+        : `<div style="width:30px;flex-shrink:0"></div>`}
+    </div>`
+  }).join('')
+}
+
+function syncTimeSlot(i, val) {
+  const parts = val.split(':')
+  const h = parseInt(parts[0], 10), m = parseInt(parts[1], 10)
+  if (!isNaN(h) && !isNaN(m)) timeSlots[i] = { hour: h, minute: m }
+}
+
+function addTimeSlot() {
+  // default next slot 1 hour after the last one
+  const last = timeSlots[timeSlots.length - 1] || { hour: 7, minute: 0 }
+  timeSlots.push({ hour: (last.hour + 1) % 24, minute: last.minute })
+  renderTimeSlots()
+  updateSchedulePreview()
+}
+
+function removeTimeSlot(i) {
+  if (timeSlots.length <= 1) return
+  timeSlots.splice(i, 1)
+  renderTimeSlots()
+  updateSchedulePreview()
+}
+
+function updateSchedulePreview() {
+  const freq = document.getElementById('schedFreq').value
+  const dom  = document.getElementById('schedDayOfMonth')?.value || 1
+  const int  = document.getElementById('schedInterval')?.value || 1
+  const en   = document.getElementById('schedEnabled')?.checked
+  const DAY_NAMES = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']
+
+  const timesStr = timeSlots.length
+    ? timeSlots.map(t => `${String(t.hour).padStart(2,'0')}:${String(t.minute).padStart(2,'0')}`).join(' &amp; ')
+    : '—'
+
+  let text = ''
+  if (!en) {
+    text = '⏸ Schedule disabled'
+  } else if (freq === 'hourly') {
+    const m = timeSlots[0]?.minute ?? 0
+    text = `🕐 Every ${int} hour(s) at :${String(m).padStart(2,'0')}`
+  } else if (freq === 'daily') {
+    text = `📅 Every day at ${timesStr}`
+  } else if (freq === 'weekly') {
+    const dayNames = [...selectedDays].sort((a,b)=>a-b).map(d => DAY_NAMES[d]).join(', ')
+    text = `📅 Every <strong>${dayNames}</strong> at ${timesStr}`
+  } else if (freq === 'monthly') {
+    text = `📅 Every month on the ${ordinal(dom)} at ${timesStr}`
+  }
+
+  document.getElementById('schedPreview').innerHTML = text
+}
+
+function ordinal(n) {
+  const s = ['th','st','nd','rd'], v = n % 100
+  return n + (s[(v - 20) % 10] || s[v] || s[0])
+}
+
+// ─── Connection test ──────────────────────────────────────────────────────────
+async function testConn() {
+  const host = document.getElementById('cfgHost').value.trim()
+  const port = document.getElementById('cfgPort').value.trim()
+  const el = document.getElementById('connResult')
+  el.style.display = 'flex'
+  el.className = 'conn-result'
+  el.innerHTML = '<div class="spin"></div> Testing…'
+  const res = await window.api.testConnection({ host, port })
+  el.className = 'conn-result ' + (res.ok ? 'ok' : 'err')
+  el.innerHTML = res.ok ? `✓ ${res.detail}` : `✗ ${res.error}`
+}
+
+// ─── Log management ───────────────────────────────────────────────────────────
+async function clearLogs() {
+  if (!confirm('Clear all log entries?')) return
+  await window.api.clearLogs()
+  appLogs = []
+  renderLogs()
+}
+
+function exportLogs() {
+  const blob = new Blob([JSON.stringify(appLogs, null, 2)], { type: 'application/json' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = `omnical-logs-${new Date().toISOString().slice(0,10)}.json`
+  a.click()
+}
+
+// ─── Schedule change listeners ────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  ['schedFreq','schedInterval','schedDayOfMonth','schedEnabled'].forEach(id => {
+    document.getElementById(id)?.addEventListener('change', updateSchedulePreview)
+    document.getElementById(id)?.addEventListener('input',  updateSchedulePreview)
+  })
+  renderTimeSlots()
+})
+</script>
+</body>
+</html>

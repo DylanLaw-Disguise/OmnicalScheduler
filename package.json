@@ -1,0 +1,30 @@
+{
+  "name": "omnical-scheduler",
+  "version": "1.0.0",
+  "description": "OmniCal Rig Check Scheduler for disguise",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win --x64"
+  },
+  "devDependencies": {
+    "electron": "^32.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "one.disguise.omnical-scheduler",
+    "productName": "OmniCalScheduler",
+    "directories": { "output": "release" },
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "sign": null,
+      "signingHashAlgorithms": null
+    },
+    "nsis": {
+      "oneClick": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "files": ["main.js", "preload.js", "index.html"]
+  }
+}
